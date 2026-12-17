@@ -44,12 +44,19 @@ const posts = (doc as { posts?: unknown })?.posts;
 if (!Array.isArray(posts)) fail('must be {"posts": [...]}');
 if (posts.length < 1 || posts.length > MAX_POSTS) fail(`names ${posts.length} posts; 1 to ${MAX_POSTS} are allowed`);
 
+// The house refuses a post by @makefunai and a list from more than one account; an /i/web/ address names no handle,
+// so it is checked only where one is given.
 const seen = new Set<string>();
+let account: string | undefined;
 for (const [i, url] of posts.entries()) {
   if (typeof url !== 'string') fail(`item ${i + 1} is not a string`);
   const m = STATUS_RE.exec(url);
   if (!m) fail(`item ${i + 1} is not an x.com status address: ${url}`);
+  const handle = m[1]?.toLowerCase();
   const id = m[2];
+  if (handle === 'makefunai') fail(`item ${i + 1} is make.fun's own post; name our quote of it instead`);
+  if (handle && account && handle !== account) fail(`item ${i + 1} is by @${handle}, the list's first post by @${account}`);
+  account ??= handle;
   if (seen.has(id)) fail(`item ${i + 1} names post ${id} again`);
   seen.add(id);
   const t = postedAt(id);
