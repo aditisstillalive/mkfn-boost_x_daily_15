@@ -1,25 +1,60 @@
-// A working entry for a make.fun boost-posts bounty (Node 22, standard library only): it copies POSTS.json from the
-// repository root to /output/POSTS.json and exits 0, which is all the program has to do. The entry is the posts
-// themselves: posts of your own on X, all from one account, each quoting or replying directly to a different one of
-// make.fun's newest posts on x.com/makefunai, make.fun or @makefunai and your play code in each one's own words; the
-// house reads POSTS.json from the repository, and their reposts, quotes and likes from X. Nothing this program writes is scored.
+// Entry for make.fun's boost-x-daily-20261217-2000 ("Boost make.fun's newest posts on X"), Node 22, standard
+// library only. The entry is up to 4 quotes by @postduluaja of make.fun posts in the bounty's pool; the house reads
+// POSTS.json from the repository and the posts' counts from X, so nothing this program writes is scored.
 //
-// The POSTS.json this starter ships holds a placeholder address, so the house refuses it as it stands, before grading.
-// Replace it with your posts' addresses before you submit.
+// What it does: reads POSTS.json from the repository root, checks it is {"posts": [...]} naming 1 to 4 distinct
+// x.com / twitter.com status addresses, writes the list to /output/POSTS.json, and exits 0. A malformed file fails
+// the run (exit 1). Every post must be made inside the bounty's window, but the window can only be read from a
+// post's id, so a post outside it is a warning on stderr, never a failure.
 //
 // Outside the grader's container, MAKEFUN_BOT_DIR and MAKEFUN_OUTPUT_DIR stand in for /bot and /output:
 //   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POSTS.json'), join(OUTPUT_DIR, 'POSTS.json'));
-} catch (err) {
-  console.error(`POSTS.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
+const OPENS = Date.parse('2026-12-17T20:00:00Z');
+const CLOSES = Date.parse('2026-12-18T20:00:00Z');
+const MAX_POSTS = 4;
+
+// x.com or twitter.com (optionally www. or mobile.), /<handle>/status/<id> or /i/web/status/<id>.
+const STATUS_RE = /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:([A-Za-z0-9_]{1,15})|i\/web)\/status\/(\d{1,20})(?:[?#].*)?$/;
+
+// X's ids are snowflakes: the top bits are milliseconds since 2010-11-04T01:42:54.657Z.
+function postedAt(id: string): number {
+  return Number(BigInt(id) >> 22n) + 1288834974657;
+}
+
+function fail(msg: string): never {
+  console.error(`POSTS.json: ${msg}`);
   process.exit(1);
 }
+
+let doc: unknown;
+try {
+  doc = JSON.parse(readFileSync(join(BOT_DIR, 'POSTS.json'), 'utf8'));
+} catch (err) {
+  fail(`could not be read from ${BOT_DIR}: ${(err as Error).message}`);
+}
+
+const posts = (doc as { posts?: unknown })?.posts;
+if (!Array.isArray(posts)) fail('must be {"posts": [...]}');
+if (posts.length < 1 || posts.length > MAX_POSTS) fail(`names ${posts.length} posts; 1 to ${MAX_POSTS} are allowed`);
+
+const seen = new Set<string>();
+for (const [i, url] of posts.entries()) {
+  if (typeof url !== 'string') fail(`item ${i + 1} is not a string`);
+  const m = STATUS_RE.exec(url);
+  if (!m) fail(`item ${i + 1} is not an x.com status address: ${url}`);
+  const id = m[2];
+  if (seen.has(id)) fail(`item ${i + 1} names post ${id} again`);
+  seen.add(id);
+  const t = postedAt(id);
+  if (t < OPENS || t >= CLOSES) console.error(`warning: post ${id} was made ${new Date(t).toISOString()}, outside the window`);
+}
+
+mkdirSync(OUTPUT_DIR, { recursive: true });
+writeFileSync(join(OUTPUT_DIR, 'POSTS.json'), JSON.stringify({ posts }) + '\n');
